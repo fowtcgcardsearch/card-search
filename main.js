@@ -704,6 +704,53 @@ function attachCheckboxListeners(prefix) {
 }
 
 /**
+ * 検索用に文字列を正規化する
+ * @param {string} value - 正規化する文字列
+ * @returns {string}
+ */
+function normalizeSearchText(value) {
+  return value
+    .toLowerCase()
+    .replace(/æ/g, 'ae')
+    .normalize('NFD')
+    .replace(/([a-z])[\u0300-\u036f]+/g, '$1');
+}
+
+/**
+ * 検索語に特殊なラテン文字がある場合は表記を区別して検索する
+ * @param {string} value - 検索対象の文字列
+ * @param {string} query - 検索語
+ * @returns {boolean}
+ */
+function searchTextIncludes(value, query) {
+  const lowerValue = value.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  const hasSpecialCharacter = Array.from(lowerQuery).some(
+    character => normalizeSearchText(character) !== character
+  );
+
+  if (hasSpecialCharacter) return lowerValue.includes(lowerQuery);
+  return normalizeSearchText(lowerValue).includes(normalizeSearchText(lowerQuery));
+}
+
+/**
+ * 特殊文字の有無を考慮して検索語と文字列を完全一致で比較する
+ * @param {string} value - 比較対象の文字列
+ * @param {string} query - 検索語
+ * @returns {boolean}
+ */
+function searchTextEquals(value, query) {
+  const lowerValue = value.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  const hasSpecialCharacter = Array.from(lowerQuery).some(
+    character => normalizeSearchText(character) !== character
+  );
+
+  if (hasSpecialCharacter) return lowerValue === lowerQuery;
+  return normalizeSearchText(lowerValue) === normalizeSearchText(lowerQuery);
+}
+
+/**
  * 特定のコンテナ内のチェックボックスをキーワードで絞り込む関数
  * @param {HTMLInputElement} input - 検索窓自身
  * @param {string} containerId - 絞り込む対象の親ID
@@ -714,9 +761,9 @@ function filterCheckboxList(input, containerId) {
   const labels = container.getElementsByTagName('label');
 
   for (let i = 0; i < labels.length; i++) {
-    const text = labels[i].textContent.toLowerCase();
+    const text = labels[i].textContent;
     // キーワードが含まれていれば表示、なければ非表示
-    labels[i].style.display = text.includes(filter) ? "" : "none";
+    labels[i].style.display = searchTextIncludes(text, filter) ? "" : "none";
   }
 }
 
@@ -810,8 +857,8 @@ function searchCards(isRestoring = false) {
         ${card.enName || ''} 
         ${card.jpText || ''} 
         ${card.enText || ''} 
-      `.toLowerCase();
-      return keywords.every(kw => target.includes(kw));
+      `;
+      return keywords.every(kw => searchTextIncludes(target, kw));
     });
   }
   searchResultCards = [...filteredCards];
@@ -884,36 +931,36 @@ function searchDetailedCards(isRestoring = false) {
       // 指定された検索対象カテゴリ(名前, テキスト等)ごとに値を安全に取り出す
       const targets = [];
       if (chkName) {
-        if (card.jpName) targets.push(card.jpName.toLowerCase());
-        if (card.enName) targets.push(card.enName.toLowerCase());
+        if (card.jpName) targets.push(card.jpName);
+        if (card.enName) targets.push(card.enName);
       }
       if (chkText) {
-        if (card.jpText) targets.push(card.jpText.toLowerCase());
-        if (card.enText) targets.push(card.enText.toLowerCase());
+        if (card.jpText) targets.push(card.jpText);
+        if (card.enText) targets.push(card.enText);
       }
       if (chkNo && card.id) {
-        targets.push(card.id.toLowerCase());
+        targets.push(card.id);
       }
       if (chkFlavor) {
-        if (card.jpFlavor) targets.push(card.jpFlavor.toLowerCase());
-        if (card.enFlavor) targets.push(card.enFlavor.toLowerCase());
+        if (card.jpFlavor) targets.push(card.jpFlavor);
+        if (card.enFlavor) targets.push(card.enFlavor);
       }
 
       // 対象項目のいずれかがキーワードマッチ条件を満たしているか検証
       if (searchMode === 'exact') {
         // 1. 入力した通りの文字列をそのまま含むか (完全/フレーズ一致)
-        const isMatch = targets.some(target => target.includes(textInput));
+        const isMatch = targets.some(target => searchTextIncludes(target, textInput));
         if (!isMatch) return false;
       } else if (searchMode === 'fuzzy') {
         // 2. 入力したすべての単語を、順不同で含むか (AND検索)
         const isMatch = textKeywords.every(kw => {
-          return targets.some(target => target.includes(kw));
+          return targets.some(target => searchTextIncludes(target, kw));
         });
         if (!isMatch) return false;
       } else if (searchMode === 'partial') {
         // 3. 入力した単語のうち、いずれか1つ以上を含むか (OR検索)
         const isMatch = textKeywords.some(kw => {
-          return targets.some(target => target.includes(kw));
+          return targets.some(target => searchTextIncludes(target, kw));
         });
         if (!isMatch) return false;
       }
@@ -982,20 +1029,21 @@ function searchImportedCards(isRestoring = false) {
   if (targetNames.length === 0) return;
 
   // 各名前を小文字化して保持（判定用）
-  const targetNamesLower = targetNames.map(n => n.toLowerCase());
   const foundNames = new Set();
   
   // ヒット判定を大文字小文字無視で行う
   const allMatches = allCards.filter(card => {
-    const enNameLower = (card.enName || "").toLowerCase();
-    const jpNameLower = (card.jpName || "").toLowerCase();
+    const enName = card.enName || "";
+    const jpName = card.jpName || "";
     
     // リスト内のいずれかと小文字で一致するか
-    const isMatch = targetNamesLower.includes(enNameLower) || targetNamesLower.includes(jpNameLower);
+    const isMatch = targetNames.some(name => searchTextEquals(enName, name) || searchTextEquals(jpName, name));
     
     if (isMatch) {
       // ヒットした名前（入力リスト側の表記）を記録用に変換（どれにヒットしたか判別）
-      const foundEntry = targetNames.find(n => n.toLowerCase() === enNameLower || n.toLowerCase() === jpNameLower);
+      const foundEntry = targetNames.find(n => {
+        return searchTextEquals(enName, n) || searchTextEquals(jpName, n);
+      });
       if (foundEntry) foundNames.add(foundEntry);
     }
     return isMatch;
@@ -1012,10 +1060,9 @@ function searchImportedCards(isRestoring = false) {
   const extraCards = [];
 
   targetNames.forEach(name => {
-    const nameLower = name.toLowerCase();
     const matches = allMatches.filter(c => 
-      (c.enName && c.enName.toLowerCase() === nameLower) || 
-      (c.jpName && c.jpName.toLowerCase() === nameLower)
+      (c.enName && searchTextEquals(c.enName, name)) || 
+      (c.jpName && searchTextEquals(c.jpName, name))
     );
     
     if (matches.length === 0) return;
