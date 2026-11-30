@@ -32,6 +32,8 @@ const INITIAL_FORM_VALUES = {
 };
 
 let allCards = [];               // カード全量
+let cardNameExactIndex = new Map();
+let cardNameNormalizedIndex = new Map();
 let latestCardMap = {};          // 最新のカードとカードNoのマップ
 let cardReferenceMap = {};       // 逆引き参照マップ
 let filteredCards = [];          // 各検索条件によりフィルターされたカード
@@ -279,6 +281,18 @@ function loadCardData(data) {
                     def: (card.def === "-" || card.def === "") ? "-" : parseInt(card.def)
                   }));
   allCards.sort((a, b) => new Date(b.releaseDate) - new Date(a.releaseDate));
+  cardNameExactIndex = new Map();
+  cardNameNormalizedIndex = new Map();
+  allCards.forEach(card => {
+    [card.enName, card.jpName].filter(Boolean).forEach(name => {
+      const lowerName = name.toLowerCase();
+      const normalizedName = normalizeSearchText(lowerName);
+      [[cardNameExactIndex, lowerName], [cardNameNormalizedIndex, normalizedName]].forEach(([index, key]) => {
+        if (!index.has(key)) index.set(key, new Map());
+        index.get(key).set(card.uid, card);
+      });
+    });
+  });
   filteredCards = [...allCards];
   latestCardMap = data.latestCardMap;
   cardReferenceMap = data.cardReferenceMap;
@@ -727,38 +741,20 @@ function normalizeSearchText(value) {
     .replace(/([a-z])[\u0300-\u036f]+/g, '$1');
 }
 
-/**
- * 検索語に特殊なラテン文字がある場合は表記を区別して検索する
- * @param {string} value - 検索対象の文字列
- * @param {string} query - 検索語
- * @returns {boolean}
- */
-function searchTextIncludes(value, query) {
-  const lowerValue = value.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-  const hasSpecialCharacter = Array.from(lowerQuery).some(
-    character => normalizeSearchText(character) !== character
-  );
-
-  if (hasSpecialCharacter) return lowerValue.includes(lowerQuery);
-  return normalizeSearchText(lowerValue).includes(normalizeSearchText(lowerQuery));
+function prepareSearchText(value) {
+  const lower = value.toLowerCase();
+  return { lower, normalized: normalizeSearchText(lower) };
 }
 
-/**
- * 特殊文字の有無を考慮して検索語と文字列を完全一致で比較する
- * @param {string} value - 比較対象の文字列
- * @param {string} query - 検索語
- * @returns {boolean}
- */
-function searchTextEquals(value, query) {
-  const lowerValue = value.toLowerCase();
+function createSearchMatcher(query) {
   const lowerQuery = query.toLowerCase();
-  const hasSpecialCharacter = Array.from(lowerQuery).some(
-    character => normalizeSearchText(character) !== character
-  );
+  const normalizedQuery = normalizeSearchText(lowerQuery);
+  const hasSpecialCharacter = normalizedQuery !== lowerQuery;
 
-  if (hasSpecialCharacter) return lowerValue === lowerQuery;
-  return normalizeSearchText(lowerValue) === normalizeSearchText(lowerQuery);
+  if (hasSpecialCharacter) {
+    return { matches: preparedText => preparedText.lower.includes(lowerQuery) };
+  }
+  return { matches: preparedText => preparedText.normalized.includes(normalizedQuery) };
 }
 
 /**
@@ -767,14 +763,14 @@ function searchTextEquals(value, query) {
  * @param {string} containerId - 絞り込む対象の親ID
  */
 function filterCheckboxList(input, containerId) {
-  const filter = input.value.toLowerCase();
+  const matcher = createSearchMatcher(input.value);
   const container = document.getElementById(containerId);
   const labels = container.getElementsByTagName('label');
 
   for (let i = 0; i < labels.length; i++) {
-    const text = labels[i].textContent;
+    const text = prepareSearchText(labels[i].textContent);
     // キーワードが含まれていれば表示、なければ非表示
-    labels[i].style.display = searchTextIncludes(text, filter) ? "" : "none";
+    labels[i].style.display = matcher.matches(text) ? "" : "none";
   }
 }
 
@@ -859,7 +855,7 @@ function searchCards(isRestoring = false) {
   if (!input.trim()) {
     filteredCards = [...allCards];
   } else {
-    const keywords = input.trim().toLowerCase().split(/[\s ]+/);
+    const keywords = input.trim().toLowerCase().split(/[\s ]+/).map(createSearchMatcher);
     filteredCards = allCards.filter(card => {
       // 検索対象の文字列を結合（名前＋テキスト）
       // 必要であればここに card.enFlavor や card.jpFlavor を足すことも可能です
@@ -869,7 +865,8 @@ function searchCards(isRestoring = false) {
         ${card.jpText || ''} 
         ${card.enText || ''} 
       `;
-      return keywords.every(kw => searchTextIncludes(target, kw));
+      const preparedTarget = prepareSearchText(target);
+      return keywords.every(matcher => matcher.matches(preparedTarget));
     });
   }
   searchResultCards = [...filteredCards];
@@ -888,7 +885,10 @@ function searchDetailedCards(isRestoring = false) {
   const textInput = detTextInputEl ? detTextInputEl.value.toLowerCase().trim() : '';
   
   // 入力値をキーワード配列に分解
-  const textKeywords = detTextInputEl ? detTextInputEl.value.toLowerCase().split(/[\s ]+/).filter(Boolean) : [];
+  const textKeywords = detTextInputEl
+    ? detTextInputEl.value.toLowerCase().split(/[\s ]+/).filter(Boolean).map(createSearchMatcher)
+    : [];
+  const exactTextMatcher = createSearchMatcher(textInput);
   const hasTextSearch = textKeywords.length > 0 && textKeywords[0] !== "";
   const searchMode = document.getElementById('det-search-mode')?.value || 'fuzzy';
 
@@ -958,22 +958,23 @@ function searchDetailedCards(isRestoring = false) {
         if (card.jpFlavor) targets.push(card.jpFlavor);
         if (card.enFlavor) targets.push(card.enFlavor);
       }
+      const preparedTargets = targets.map(prepareSearchText);
 
       // 対象項目のいずれかがキーワードマッチ条件を満たしているか検証
       if (searchMode === 'exact') {
         // 1. 入力した通りの文字列をそのまま含むか (完全/フレーズ一致)
-        const isMatch = targets.some(target => searchTextIncludes(target, textInput));
+        const isMatch = preparedTargets.some(target => exactTextMatcher.matches(target));
         if (!isMatch) return false;
       } else if (searchMode === 'fuzzy') {
         // 2. 入力したすべての単語を、順不同で含むか (AND検索)
-        const isMatch = textKeywords.every(kw => {
-          return targets.some(target => searchTextIncludes(target, kw));
+        const isMatch = textKeywords.every(matcher => {
+          return preparedTargets.some(target => matcher.matches(target));
         });
         if (!isMatch) return false;
       } else if (searchMode === 'partial') {
         // 3. 入力した単語のうち、いずれか1つ以上を含むか (OR検索)
-        const isMatch = textKeywords.some(kw => {
-          return targets.some(target => searchTextIncludes(target, kw));
+        const isMatch = textKeywords.some(matcher => {
+          return preparedTargets.some(target => matcher.matches(target));
         });
         if (!isMatch) return false;
       }
@@ -1043,50 +1044,46 @@ function searchImportedCards(isRestoring = false) {
 
   if (targetNames.length === 0) return;
 
-  // 各名前を小文字化して保持（判定用）
   const foundNames = new Set();
-  
-  // ヒット判定を大文字小文字無視で行う
-  const allMatches = allCards.filter(card => {
-    const enName = card.enName || "";
-    const jpName = card.jpName || "";
-    
-    // リスト内のいずれかと小文字で一致するか
-    const isMatch = targetNames.some(name => searchTextEquals(enName, name) || searchTextEquals(jpName, name));
-    
-    if (isMatch) {
-      // ヒットした名前（入力リスト側の表記）を記録用に変換（どれにヒットしたか判別）
-      const foundEntry = targetNames.find(n => {
-        return searchTextEquals(enName, n) || searchTextEquals(jpName, n);
-      });
-      if (foundEntry) foundNames.add(foundEntry);
-    }
-    return isMatch;
-  });
 
   // 未ヒットのカード名を特定
+  const primaryCards = [];
+  const extraCards = [];
+  const addedCardUids = new Set();
+  const processedNames = new Set();
+
+  targetNames.forEach(name => {
+    const lowerName = name.toLowerCase();
+    const normalizedName = normalizeSearchText(lowerName);
+    const hasSpecialCharacter = lowerName !== normalizedName;
+    const lookupKey = hasSpecialCharacter ? lowerName : normalizedName;
+    const nameKey = `${hasSpecialCharacter ? 'exact' : 'normalized'}:${lookupKey}`;
+    if (processedNames.has(nameKey)) return;
+    processedNames.add(nameKey);
+
+    const matches = Array.from(
+      (hasSpecialCharacter ? cardNameExactIndex : cardNameNormalizedIndex).get(lookupKey)?.values() || []
+    );
+    if (matches.length === 0) return;
+
+    foundNames.add(name);
+    matches.sort((a, b) => new Date(a.releaseDate) - new Date(b.releaseDate));
+    const latestMatch = matches.pop();
+    if (!addedCardUids.has(latestMatch.uid)) {
+      primaryCards.push(latestMatch);
+      addedCardUids.add(latestMatch.uid);
+    }
+    matches.forEach(card => {
+      if (addedCardUids.has(card.uid)) return;
+      extraCards.push(card);
+      addedCardUids.add(card.uid);
+    });
+  });
+
   const notFoundNames = targetNames.filter(name => !foundNames.has(name));
   if (notFoundNames.length > 0) {
     warningArea.innerText = "以下のカードは見つかりませんでした: " + notFoundNames.join(", ");
   }
-
-  // 重複制御ロジック
-  const primaryCards = [];
-  const extraCards = [];
-
-  targetNames.forEach(name => {
-    const matches = allMatches.filter(c => 
-      (c.enName && searchTextEquals(c.enName, name)) || 
-      (c.jpName && searchTextEquals(c.jpName, name))
-    );
-    
-    if (matches.length === 0) return;
-
-    matches.sort((a, b) => new Date(a.releaseDate) - new Date(b.releaseDate));
-    
-    primaryCards.push(matches.pop());
-    extraCards.push(...matches);
-  });
 
   filteredCards = [...primaryCards, ...extraCards];
   searchResultCards = [...filteredCards];
