@@ -13,6 +13,8 @@ const INITIAL_FORM_VALUES = {
   'chk-void': false,
   'color-single': false,
   'color-multi': false,
+  'cost-odd': false,
+  'cost-even': false,
   'chara-moon': false,
   'chara-time': false,
   'chara-void': false,
@@ -243,6 +245,15 @@ function loadInitialData() {
         if (multiChk.checked) {
           singleChk.checked = false;
         }
+      });
+
+      const oddCostChk = document.getElementById('cost-odd');
+      const evenCostChk = document.getElementById('cost-even');
+      oddCostChk.addEventListener('change', () => {
+        if (oddCostChk.checked) evenCostChk.checked = false;
+      });
+      evenCostChk.addEventListener('change', () => {
+        if (evenCostChk.checked) oddCostChk.checked = false;
       });
     }
     if (cardData) loadCardData(cardData);
@@ -895,6 +906,8 @@ function searchDetailedCards(isRestoring = false) {
   const characteristics = Array.from(document.querySelectorAll('.chk-chara:checked')).map(el => el.value);
   const cost = document.getElementById('det-total-cost')?.value || '';
   const costOp = document.getElementById('det-cost-op')?.value || 'eq';
+  const isOddCostOnly = document.getElementById('cost-odd')?.checked || false;
+  const isEvenCostOnly = document.getElementById('cost-even')?.checked || false;
   let div = document.getElementById('det-divinity')?.value || '';
   div = div.replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xfee0));
   const divOp = document.getElementById('det-divinity-op')?.value || 'eq';
@@ -986,6 +999,8 @@ function searchDetailedCards(isRestoring = false) {
 
     if (characteristics.length > 0 && !characteristics.some(chara => card.cost.includes(chara))) return false;
     if (cost !== "" && !checkStatus(card.totalCost, costOp, cost)) return false;
+    if (isOddCostOnly && (!Number.isInteger(card.totalCost) || card.totalCost % 2 === 0)) return false;
+    if (isEvenCostOnly && (!Number.isInteger(card.totalCost) || card.totalCost % 2 !== 0)) return false;
     if (div !== "" && !checkStatus(card.divinity, divOp, div)) return false;
     if (atk !== "" && !checkStatus(card.atk, atkOp, atk)) return false;
     if (def !== "" && !checkStatus(card.def, defOp, def)) return false;
@@ -2493,6 +2508,9 @@ function updateUrlParams(skipHistory = false) {
     }
 
     // 5. コスト・数値項目（空文字や初期値と異なる場合のみ）
+    if (document.getElementById('cost-odd')?.checked) state.costParity = 'odd';
+    if (document.getElementById('cost-even')?.checked) state.costParity = 'even';
+
     const chara = Array.from(document.querySelectorAll('.chk-chara:checked')).map(el => el.value);
     if (chara.length > 0) state.chara = chara;
 
@@ -2658,6 +2676,10 @@ function handleUrlState() {
 
     if (state.cost !== undefined) document.getElementById('det-total-cost').value = state.cost;
     if (state.costOp !== undefined) document.getElementById('det-cost-op').value = state.costOp;
+    if (state.costParity !== undefined) {
+      document.getElementById('cost-odd').checked = state.costParity === 'odd';
+      document.getElementById('cost-even').checked = state.costParity === 'even';
+    }
 
     if (state.div !== undefined) document.getElementById('det-divinity').value = state.div;
     if (state.divOp !== undefined) document.getElementById('det-divinity-op').value = state.divOp;
