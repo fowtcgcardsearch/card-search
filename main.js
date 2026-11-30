@@ -21,6 +21,8 @@ const INITIAL_FORM_VALUES = {
   'chara-x': false,
   'det-search-mode': 'fuzzy',
   'det-attri-mode': 'any',
+  'det-type-mode': 'or',
+  'det-race-mode': 'or',
   'det-cost-op': 'eq',
   'det-divinity-op': 'eq',
   'det-atk-op': 'eq',
@@ -665,7 +667,12 @@ function toggleImportForm() {
  * 検索コンテナの開閉関数
  */
 function toggleAccordion(btn) {
-  const content = btn.parentElement.querySelector('.accordion-content');
+  const filterGroup = btn.closest('.filter-group');
+  const content = filterGroup?.querySelector('.accordion-content');
+  if (!content) {
+    console.error('Accordion content not found for the clicked header.', btn);
+    return;
+  }
   const isHidden = content.style.display === 'none';
   content.style.display = isHidden ? 'grid' : 'none';
   // ボタンの矢印方向を変えたい場合はここに処理を追加
@@ -922,6 +929,14 @@ function searchDetailedCards(isRestoring = false) {
   };
   const types = getCheckedValues('chk-type');
   const races = getCheckedValues('chk-race');
+  const typeMatches = createSelectionMatcher(
+    types,
+    document.getElementById('det-type-mode')?.value || 'or'
+  );
+  const raceMatches = createSelectionMatcher(
+    races,
+    document.getElementById('det-race-mode')?.value || 'or'
+  );
   const exps = getCheckedValues('chk-exp');
   const rarities = getCheckedValues('chk-rarity');
   const illustrators = getCheckedValues('chk-illustrator');
@@ -1006,9 +1021,8 @@ function searchDetailedCards(isRestoring = false) {
     if (atk !== "" && !checkStatus(card.atk, atkOp, atk)) return false;
     if (def !== "" && !checkStatus(card.def, defOp, def)) return false;
 
-    // OR検索ロジック（配列に値がある場合、いずれか一つでも含まれていればOK）
-    if (types.length > 0 && (!card.types || !card.types.some(t => types.includes(t)))) return false;
-    if (races.length > 0 && (!card.races || !card.races.some(r => races.some(fr => r.toLowerCase() === fr.toLowerCase())))) return false;
+    if (!typeMatches(card.types)) return false;
+    if (!raceMatches(card.races)) return false;
     if (expandedExps.length > 0 && (!card.expansionCode || !expandedExps.includes(card.expansionCode))) return false;
     if (rarities.length > 0 && (!card.rarity || !rarities.includes(card.rarity))) return false;
     if (illustrators.length > 0 && (!card.illustrators || !card.illustrators.some(r => illustrators.some(fr => r.toLowerCase() === fr.toLowerCase())))) return false;
@@ -1166,6 +1180,29 @@ function filterByAttributes(cardAttributes, checkedAttris, mode) {
     default:
       return true;
   }
+}
+
+function createSelectionMatcher(selectedValues, mode) {
+  const selected = new Set(selectedValues.map(value => String(value).toLowerCase()));
+  if (selected.size === 0) return () => true;
+
+  return values => {
+    const available = new Set((values || []).map(value => String(value).toLowerCase()));
+    const includesAll = Array.from(selected).every(value => available.has(value));
+    const includesAny = Array.from(selected).some(value => available.has(value));
+
+    switch (mode) {
+      case 'and':
+        return includesAll;
+      case 'not-and':
+        return !includesAll;
+      case 'not-or':
+        return !includesAny;
+      case 'or':
+      default:
+        return includesAny;
+    }
+  };
 }
 
 /**
@@ -2543,9 +2580,13 @@ function updateUrlParams(skipHistory = false) {
     const getChecked = (cls) => Array.from(document.querySelectorAll(`.${cls}:checked`)).map(el => el.value);
     const types = getChecked('chk-type');
     if (types.length > 0) state.types = types;
+    const typeMode = document.getElementById('det-type-mode')?.value || 'or';
+    if (typeMode !== INITIAL_FORM_VALUES['det-type-mode']) state.typeMode = typeMode;
 
     const races = getChecked('chk-race');
     if (races.length > 0) state.races = races;
+    const raceMode = document.getElementById('det-race-mode')?.value || 'or';
+    if (raceMode !== INITIAL_FORM_VALUES['det-race-mode']) state.raceMode = raceMode;
 
     const exps = getChecked('chk-exp');
     if (exps.length > 0) state.exps = exps;
@@ -2698,6 +2739,13 @@ function handleUrlState() {
 
     restoreCheckboxes(state.types, 'chk-type', 'chk-type');
     restoreCheckboxes(state.races, 'chk-race', 'chk-race');
+    const selectionModes = ['or', 'and', 'not-and', 'not-or'];
+    if (selectionModes.includes(state.typeMode)) {
+      document.getElementById('det-type-mode').value = state.typeMode;
+    }
+    if (selectionModes.includes(state.raceMode)) {
+      document.getElementById('det-race-mode').value = state.raceMode;
+    }
     restoreCheckboxes(state.exps, 'chk-exp', 'chk-exp');
     restoreCheckboxes(state.rarities, 'chk-rarity', 'chk-rarity');
     restoreCheckboxes(state.illus, 'chk-illustrator', 'chk-illustrator');
