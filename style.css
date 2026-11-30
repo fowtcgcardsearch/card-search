@@ -1739,6 +1739,20 @@ body.life-tool-open {
   white-space: nowrap; /* ラベル内のテキストも改行させない */
 }
 
+.cost-parity-group {
+  flex-wrap: wrap;
+  gap: 8px 15px;
+}
+
+.cost-parity-group label {
+  white-space: normal;
+}
+
+.cost-parity-group input {
+  width: auto;
+  flex: 0 0 auto;
+}
+
 .accordion-header {
   width: 100%;
   padding: 10px;
