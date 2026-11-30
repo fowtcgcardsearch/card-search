@@ -1655,8 +1655,11 @@ function openDetail(cardId, isNavClick = false, isFromUrl = false) {
     return 0; // それ以外は順序維持
   });
 
+  const detailSiblings = siblings.filter((card, index) =>
+    !card.enName || siblings.findIndex(sibling => sibling.enName === card.enName) === index
+  );
   let modalContent = "";
-  siblings.forEach(card => {
+  detailSiblings.forEach(card => {
     // バッジ作成用
     const typesHtml = card.types && card.types.length ? card.types.map(t => `<span>${t}</span>`).join("・") : "";
 
@@ -1768,7 +1771,7 @@ function openDetail(cardId, isNavClick = false, isFromUrl = false) {
 
     // 再録情報のセクションを動的に生成
     const reprints = allCards
-    .filter(c => c.enName === card.enName && c.id !== card.id)
+    .filter(c => c.enName === card.enName && c.uid !== card.uid)
     .map(c => {
       // クリック時にこのカードのモーダルを開く関数を定義
       // onclickの中で openDetail(c.uid) を呼び出します
