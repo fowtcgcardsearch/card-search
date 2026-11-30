@@ -170,7 +170,7 @@ function makeCardDetailHtml(card, cards, keywords, cardHrefByName, cardReference
 		!card.jpFlavor && card.transFlavor && card.transFlavor !== '-' ? `<div style="margin-top: 6px; font-size: 12px; color: #0284c7;"><span class="keyword-tooltip" tabindex="0" data-tooltip="${escapeHtml(card.transFlavor)}" style="cursor: pointer; text-decoration: underline dotted;">自動翻訳を表示</span></div>` : ''
 	].filter(Boolean).join('');
 	const flavorSection = flavors ? `<section class="modal-section"><div class="modal-section-title">フレイバーテキスト</div>${flavors}</section>` : '';
-	const reprints = cards.filter((other) => other.enName === card.enName && other.id !== card.id);
+	const reprints = cards.filter((other) => other.enName === card.enName && other.uid !== card.uid);
 	const reprintSection = reprints.length ? `<section class="modal-section">
 		<div class="modal-section-title">再録情報 (他の収録弾)</div>
 		<div style="border: 1px solid #e2e8f0; border-radius: 4px; overflow: hidden;">${reprints.map((other) => `<div style="padding: 4px 8px; border-bottom: 1px solid #f1f5f9;"><a class="link-btn" href="${escapeHtml(makeCardHref(other))}">${escapeHtml(other.expansion || '')} : ${escapeHtml(other.id)}</a></div>`).join('')}</div>
@@ -240,11 +240,14 @@ function makeCardDetailHtml(card, cards, keywords, cardHrefByName, cardReference
 
 function makeCardHtml(cardsWithSameId, url, cards, keywords, cardHrefByName, cardReferenceMap, latestCardMap, cardByUid, raceMap, navigation) {
 	const primaryCard = cardsWithSameId[0];
+	const uniqueCards = cardsWithSameId.filter((card, index) =>
+		!card.enName || cardsWithSameId.findIndex((other) => other.enName === card.enName) === index
+	);
 	const title = `${primaryCard.enName} (${primaryCard.jpName}) | Force of Will カード検索`;
 	const description = makeDescription(primaryCard);
 	const cardJsonLd = {
 		'@context': 'https://schema.org',
-		'@graph': cardsWithSameId.map((card) => ({
+		'@graph': uniqueCards.map((card) => ({
 			'@type': 'VideoGameItem',
 			name: card.enName,
 			alternateName: card.jpName,
@@ -256,7 +259,7 @@ function makeCardHtml(cardsWithSameId, url, cards, keywords, cardHrefByName, car
 		}))
 	};
 	const jsonLd = JSON.stringify(cardJsonLd).replace(/</g, '\\u003c');
-	const details = cardsWithSameId.map((card) => makeCardDetailHtml(card, cards, keywords, cardHrefByName, cardReferenceMap, latestCardMap, cardByUid, raceMap)).join('');
+	const details = uniqueCards.map((card) => makeCardDetailHtml(card, cards, keywords, cardHrefByName, cardReferenceMap, latestCardMap, cardByUid, raceMap)).join('');
 	const previousLink = navigation.previousId
 		? `<a class="modal-nav-btn" href="${escapeHtml(makeCardHref({ id: navigation.previousId }))}" style="text-decoration: none;">← ${escapeHtml(navigation.previousId)}</a>`
 		: '<button class="modal-nav-btn" disabled>← </button>';
