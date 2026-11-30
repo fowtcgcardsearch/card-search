@@ -1763,6 +1763,23 @@ body.life-tool-open {
   font-weight: bold;
 }
 
+.filter-controls {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.filter-controls .accordion-header {
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-controls select {
+  width: 110px;
+  flex: 0 0 110px;
+  padding: 6px;
+}
+
 .checkbox-grid {
   display: block;
   max-height: 200px; /* 高さを制限 */
