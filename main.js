@@ -438,7 +438,9 @@ function checkForUpdates() {
   fetch('./data/cards.json', { method: 'HEAD', cache: 'no-cache' })
     .then(res => {
       const newETag = res.headers.get('ETag');
-      
+
+      console.log("Debug_ETagチェック:", { currentCardsETag, newETag });
+
       // 初回とETagが変わっている ＝ GitHub上でJSONが更新された！
       if (currentCardsETag && newETag && currentCardsETag !== newETag) {
         console.log("新しいカードデータが検知されました。データを再読み込みします。");
