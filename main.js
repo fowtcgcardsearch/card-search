@@ -442,6 +442,7 @@ function checkForUpdates() {
       // 初回とETagが変わっている ＝ GitHub上でJSONが更新された！
       if (currentCardsETag && newETag && currentCardsETag !== newETag) {
         console.log("新しいカードデータが検知されました。データを再読み込みします。");
+        console.log("Debug_ETagチェック:", { currentCardsETag, newETag });
         currentCardsETag = newETag;
         
         // データを再取得して画面を再描画する関数を呼ぶ
